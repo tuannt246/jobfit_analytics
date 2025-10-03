@@ -13,3 +13,4 @@ Pillow==10.0.1
 cryptography==41.0.4
 pdf2image==1.16.3
 langdetect==1.0.9
+PyMySQL==1.1.2

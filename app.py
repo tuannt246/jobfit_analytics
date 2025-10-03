@@ -150,6 +150,13 @@ class User(UserMixin, db.Model):
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
 
+class Category(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), unique=True, nullable=False)
+
+    # Relationship to CVs
+    cvs = db.relationship('CV', backref='category', lazy=True)
+
 class CV(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
@@ -163,6 +170,7 @@ class CV(db.Model):
     avatar = db.Column(db.String(200))
     raw_text = db.Column(db.Text)  # Store extracted text from PDF
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    category_id = db.Column(db.Integer, db.ForeignKey('category.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -782,27 +790,34 @@ def dashboard():
 @login_required
 def cvs_index():
     page = request.args.get('page', 1, type=int)
-    
-    # Calculate date ranges
+    category_id = request.args.get('category_id', type=int)
+
+    # Base query
+    cvs_query = CV.query
+
+    # Filter by category if provided
+    if category_id:
+        cvs_query = cvs_query.filter_by(category_id=category_id)
+
+    # Filter CVs by current user or show all if admin
+    if not current_user.is_admin:
+        cvs_query = cvs_query.filter(
+            (CV.user_id == current_user.id) | (CV.user_id.is_(None))
+        )
+
+    cvs = cvs_query.order_by(CV.created_at.desc()).paginate(
+        page=page, per_page=10, error_out=False
+    )
+
+    # Calculate date ranges and stats
     now = datetime.now(timezone.utc)
     week_start = now - timedelta(days=now.weekday())
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    
-    # Filter CVs by current user or show all if admin
+
     if current_user.is_admin:
-        cvs = CV.query.order_by(CV.created_at.desc()).paginate(
-            page=page, per_page=10, error_out=False
-        )
-        # Calculate stats for admin (all CVs)
         this_week_cvs = CV.query.filter(CV.created_at >= week_start).count()
         this_month_cvs = CV.query.filter(CV.created_at >= month_start).count()
     else:
-        cvs = CV.query.filter(
-            (CV.user_id == current_user.id) | (CV.user_id.is_(None))
-        ).order_by(CV.created_at.desc()).paginate(
-            page=page, per_page=10, error_out=False
-        )
-        # Calculate stats for current user
         this_week_cvs = CV.query.filter(
             ((CV.user_id == current_user.id) | (CV.user_id.is_(None))),
             CV.created_at >= week_start
@@ -812,10 +827,14 @@ def cvs_index():
             CV.created_at >= month_start
         ).count()
     
+    categories = Category.query.order_by(Category.name).all()
+
     return render_template('cvs/index.html', 
                          cvs=cvs, 
                          this_week_cvs=this_week_cvs, 
-                         this_month_cvs=this_month_cvs)
+                         this_month_cvs=this_month_cvs,
+                         categories=categories,
+                         selected_category_id=category_id)
 
 @app.route('/cvs/create', methods=['GET', 'POST'])
 @login_required
@@ -823,20 +842,22 @@ def cvs_create():
     if request.method == 'POST':
         if 'files' not in request.files:
             flash('No files selected', 'error')
-            return render_template('cvs/create.html')
-        
+            return redirect(url_for('cvs_create'))
+
         files = request.files.getlist('files')
+        category_id = request.form.get('category_id')
+
         if not files or all(file.filename == '' for file in files):
             flash('No files selected', 'error')
-            return render_template('cvs/create.html')
-        
+            return redirect(url_for('cvs_create'))
+
         # Filter only PDF files
         pdf_files = [file for file in files if file.filename.lower().endswith('.pdf')]
-        
+
         if not pdf_files:
             flash('Please upload PDF files only', 'error')
-            return render_template('cvs/create.html')
-        
+            return redirect(url_for('cvs_create'))
+
         uploaded_count = 0
         failed_count = 0
         errors = []
@@ -894,6 +915,7 @@ def cvs_create():
                     file_path=f"cvs/{filename}",
                     raw_text=text,  # Store extracted text
                     user_id=current_user.id,
+                    category_id=category_id if category_id else None,
                     # Try to prefill CV criteria if AI returned similar fields (best-effort)
                     cv_seniority=ai_data.get('seniority'),
                     cv_core_skills=ai_data.get('core_skills'),
@@ -942,8 +964,9 @@ def cvs_create():
                 flash(error, 'error')
         
         return redirect(url_for('cvs_index'))
-    
-    return render_template('cvs/create.html')
+
+    categories = Category.query.order_by(Category.name).all()
+    return render_template('cvs/create.html', categories=categories)
 
 @app.route('/cvs/<int:cv_id>')
 @login_required
@@ -1696,6 +1719,28 @@ def clear_flash():
     """Clear flash messages from session"""
     session.pop('_flashes', None)
     return jsonify({'status': 'success'})
+
+@app.route('/categories', methods=['GET'])
+@login_required
+def categories_index():
+    categories = Category.query.order_by(Category.name).all()
+    return render_template('categories/index.html', categories=categories)
+
+@app.route('/categories', methods=['POST'])
+@login_required
+def categories_create():
+    name = request.form.get('name', '').strip()
+    if name:
+        if not Category.query.filter_by(name=name).first():
+            category = Category(name=name)
+            db.session.add(category)
+            db.session.commit()
+            flash('Category created successfully!', 'success')
+        else:
+            flash('Category already exists.', 'error')
+    else:
+        flash('Category name cannot be empty.', 'error')
+    return redirect(url_for('categories_index'))
 
 @app.route('/settings', methods=['GET', 'POST'])
 @login_required

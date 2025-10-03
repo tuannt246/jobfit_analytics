@@ -59,12 +59,23 @@
                             </div>
                         </div>
                         
+                        <!-- Category Selection -->
+                        <div class="mt-4">
+                            <label for="category_id" class="block text-sm font-medium text-gray-700">Category (Optional)</label>
+                            <select id="category_id" name="category_id" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-primary-500 focus:border-primary-500 sm:text-sm rounded-md">
+                                <option value="">No Category</option>
+                                {% for category in categories %}
+                                    <option value="{{ category.id }}">{{ category.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
                         <!-- Submit Button -->
                         <div class="mt-6">
                             <button type="submit" class="w-full bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
                                 <i class="fas fa-upload mr-2"></i>Upload & Analyze CVs
-                        </button>
-                    </div>
+                            </button>
+                        </div>
                 </form>
                 </div>
             </div>

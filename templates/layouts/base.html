@@ -507,6 +507,10 @@
                     <i class="fas fa-search w-5 h-5 mr-3"></i>
                     Job Matching
                 </a>
+                <a href="{{ url_for('categories_index') }}" class="flex items-center px-6 py-3 transition-colors duration-200 {{ 'bg-purple-600 text-white' if request.endpoint == 'categories_index' else 'text-gray-700 hover:bg-gray-50 hover:text-purple-600' }}">
+                    <i class="fas fa-folder-open w-5 h-5 mr-3"></i>
+                    Manage Categories
+                </a>
                 <a href="{{ url_for('settings') }}" class="flex items-center px-6 py-3 transition-colors duration-200 {{ 'bg-purple-600 text-white' if request.endpoint == 'settings' else 'text-gray-700 hover:bg-gray-50 hover:text-purple-600' }}">
                     <i class="fas fa-cog w-5 h-5 mr-3"></i>
                     Settings
